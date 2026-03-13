@@ -9,14 +9,16 @@ services:
       context: ./backend
       dockerfile: Dockerfile
     environment:
-      UNIFI_HOST:       ${UNIFI_HOST:-https://192.168.1.1}
-      UNIFI_USERNAME:   ${UNIFI_USERNAME:-admin}
-      UNIFI_PASSWORD:   ${UNIFI_PASSWORD}
-      UNIFI_SITE:       ${UNIFI_SITE:-default}
-      UNIFI_VERIFY_SSL: ${UNIFI_VERIFY_SSL:-false}
+      UNIFI_HOST:          ${UNIFI_HOST}
+      UNIFI_USERNAME:      ${UNIFI_USERNAME}
+      UNIFI_PASSWORD:      ${UNIFI_PASSWORD}
+      UNIFI_SITE:          ${UNIFI_SITE:-default}
+      UNIFI_VERIFY_SSL:    ${UNIFI_VERIFY_SSL:-false}
       REFRESH_INTERVAL_MS: ${REFRESH_INTERVAL_MS:-30000}
+      ALLOWED_ORIGINS:     ${ALLOWED_ORIGINS:-http://localhost:3000}
+    # Remove or restrict this port in production — only the frontend needs the backend
     ports:
-      - "8000:8000"       # expose for direct API access / dev
+      - "127.0.0.1:8000:8000"
     restart: unless-stopped
     networks:
       - unimap
@@ -29,7 +31,7 @@ services:
       context: ./frontend
       dockerfile: Dockerfile
     ports:
-      - "3000:80"          # open http://localhost:3000 in your browser
+      - "3000:8080"        # open http://localhost:3000 in your browser
     depends_on:
       - backend
     restart: unless-stopped

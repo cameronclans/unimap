@@ -1,6 +1,7 @@
-FROM nginx:1.27-alpine
+# nginx-unprivileged runs on port 8080 as a non-root user by default
+FROM nginxinc/nginx-unprivileged:1.27-alpine
 
 COPY nginx.conf /etc/nginx/conf.d/default.conf
-COPY index.html style.css app.js /usr/share/nginx/html/
+COPY index.html style.css app.js demo.html /usr/share/nginx/html/
 
-EXPOSE 80
+EXPOSE 8080
