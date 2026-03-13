@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>UniMap — Demo</title>
+  <link rel="stylesheet" href="style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js"></script>
+  <style>
+    .demo-badge {
+      display: inline-flex; align-items: center; gap: 5px;
+      background: rgba(255, 107, 53, 0.15);
+      border: 1px solid rgba(255, 107, 53, 0.4);
+      border-radius: 20px;
+      padding: 4px 10px;
+      font-size: 11px; font-weight: 700;
+      color: #ff6b35;
+      letter-spacing: 0.06em;
+    }
+  </style>
+</head>
+<body>
+
+<!-- Loading overlay -->
+<div id="loading">
+  <div class="spinner"></div>
+  <p id="loading-msg">Loading demo network…</p>
+</div>
+
+<!-- Error banner -->
+<div id="error-banner"></div>
+
+<!-- Header -->
+<header id="header">
+  <div class="logo">
+    <svg viewBox="0 0 24 24" fill="none" stroke="#63b3ed" stroke-width="2" stroke-linecap="round">
+      <circle cx="12" cy="12" r="3"/>
+      <circle cx="4"  cy="6"  r="2"/>
+      <circle cx="20" cy="6"  r="2"/>
+      <circle cx="4"  cy="18" r="2"/>
+      <circle cx="20" cy="18" r="2"/>
+      <line x1="6"  y1="7"  x2="10" y2="11"/>
+      <line x1="14" y1="11" x2="18" y2="7"/>
+      <line x1="6"  y1="17" x2="10" y2="13"/>
+      <line x1="14" y1="13" x2="18" y2="17"/>
+    </svg>
+    <h1>UniMap</h1>
+  </div>
+
+  <div class="demo-badge">⬡ DEMO MODE</div>
+
+  <div class="stat-pill">
+    <div id="status-dot" class="online"></div>
+    <span id="status-text">Connected</span>
+  </div>
+
+  <div class="stat-pill">
+    <span>Devices</span>
+    <span class="val" id="hdr-devices">—</span>
+  </div>
+  <div class="stat-pill">
+    <span>Clients</span>
+    <span class="val" id="hdr-clients">—</span>
+  </div>
+  <div class="stat-pill" id="hdr-wan-pill">
+    <span>WAN ↑</span>
+    <span class="val" id="hdr-wan-tx">—</span>
+    <span style="color:var(--text-muted)">↓</span>
+    <span class="val" id="hdr-wan-rx">—</span>
+  </div>
+
+  <div class="spacer"></div>
+  <span style="font-size:11px;color:var(--text-muted)" id="last-updated"></span>
+
+  <button class="icon-btn" id="refresh-btn" title="Refresh">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none"
+         stroke="currentColor" stroke-width="2" stroke-linecap="round">
+      <polyline points="23 4 23 10 17 10"/>
+      <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
+    </svg>
+  </button>
+</header>
+
+<!-- Diagram -->
+<div id="diagram"></div>
+<div id="tooltip"></div>
+
+<!-- Detail panel -->
+<div id="detail-panel">
+  <div class="panel-header">
+    <div class="panel-type-dot" id="panel-type-dot"></div>
+    <div class="panel-name" id="panel-name">—</div>
+    <button class="panel-close" id="panel-close">✕</button>
+  </div>
+  <div id="panel-body"></div>
+</div>
+
+<!-- Zoom controls -->
+<div id="zoom-controls">
+  <button id="zoom-in">+</button>
+  <button id="zoom-fit" style="font-size:13px">⊡</button>
+  <button id="zoom-out">−</button>
+</div>
+
+<!-- Legend -->
+<div id="legend">
+  <div class="legend-row"><div class="legend-dot" style="background:var(--c-gateway)"></div>Gateway / Router</div>
+  <div class="legend-row"><div class="legend-dot" style="background:var(--c-switch)"></div>Switch</div>
+  <div class="legend-row"><div class="legend-dot" style="background:var(--c-ap)"></div>Access Point</div>
+  <div class="legend-row"><div class="legend-dot" style="background:var(--c-client)"></div>Wireless Clients</div>
+  <div class="legend-row"><div class="legend-dot" style="background:var(--c-wired)"></div>Wired Clients</div>
+  <div class="legend-row" style="color:var(--text-muted);font-size:10px;margin-top:3px">Click a node to see details</div>
+</div>
+
+<!-- ============================================================
+     DEMO DATA
+     WINDOW.DEMO_DATA() is called by app.js every REFRESH_MS
+     Traffic rates are randomised each call so particles animate.
+     ============================================================ -->
+<script>
+window.DEMO_MODE = true;
+
+// ---- helpers ----
+function vary(base, pct) {
+  // return base ±pct%, always positive
+  return Math.max(0, base * (1 + (Math.random() - 0.5) * pct * 2));
+}
+function mb(n) { return n * 1024 * 1024; }   // megabytes
+function kb(n) { return n * 1024; }
+
+// ---- static client definitions ----
+const RAW_CLIENTS = [
+  // Living Room AP (aa:bb:cc:00:00:10) – 14 wireless
+  { mac:"c0:ee:fb:10:01:01", hostname:"MacBook-Pro-Main",  ip:"192.168.10.11", is_wired:false, ap_mac:"aa:bb:cc:00:00:10", essid:"Demo-5G", radio:"na", signal:-52, oui:"Apple, Inc.", tx_bytes:mb(1840), rx_bytes:mb(420), tx_bytes_r:kb(12400), rx_bytes_r:kb(3200), uptime:86400*3+3600*5 },
+  { mac:"c0:ee:fb:10:01:02", hostname:"iPhone-Primary",       ip:"192.168.10.12", is_wired:false, ap_mac:"aa:bb:cc:00:00:10", essid:"Demo-5G", radio:"na", signal:-58, oui:"Apple, Inc.", tx_bytes:mb(310), rx_bytes:mb(80), tx_bytes_r:kb(820), rx_bytes_r:kb(190), uptime:3600*8 },
+  { mac:"c0:ee:fb:10:01:03", hostname:"iPad-Pro",           ip:"192.168.10.13", is_wired:false, ap_mac:"aa:bb:cc:00:00:10", essid:"Demo-5G", radio:"na", signal:-61, oui:"Apple, Inc.", tx_bytes:mb(560), rx_bytes:mb(200), tx_bytes_r:kb(1100), rx_bytes_r:kb(400), uptime:3600*2 },
+  { mac:"c0:ee:fb:10:01:04", hostname:"Apple-TV-4K",        ip:"192.168.10.14", is_wired:false, ap_mac:"aa:bb:cc:00:00:10", essid:"Demo-5G", radio:"na", signal:-55, oui:"Apple, Inc.", tx_bytes:mb(4200), rx_bytes:mb(18000), tx_bytes_r:kb(8200), rx_bytes_r:kb(45000), uptime:86400*12 },
+  { mac:"c0:ee:fb:10:01:05", hostname:"Samsung-Frame-TV",   ip:"192.168.10.15", is_wired:false, ap_mac:"aa:bb:cc:00:00:10", essid:"Demo-5G", radio:"na", signal:-63, oui:"Samsung Electronics", tx_bytes:mb(2100), rx_bytes:mb(9800), tx_bytes_r:kb(4100), rx_bytes_r:kb(22000), uptime:86400*7 },
+  { mac:"c0:ee:fb:10:01:06", hostname:"Nest-Hub-Max",       ip:"192.168.10.16", is_wired:false, ap_mac:"aa:bb:cc:00:00:10", essid:"Demo-IoT", radio:"ng", signal:-66, oui:"Google LLC", tx_bytes:mb(90), rx_bytes:mb(210), tx_bytes_r:kb(180), rx_bytes_r:kb(290), uptime:86400*30 },
+  { mac:"c0:ee:fb:10:01:07", hostname:"Sonos-Arc",          ip:"192.168.10.17", is_wired:false, ap_mac:"aa:bb:cc:00:00:10", essid:"Demo-IoT", radio:"ng", signal:-59, oui:"Sonos, Inc.", tx_bytes:mb(180), rx_bytes:mb(3400), tx_bytes_r:kb(310), rx_bytes_r:kb(6800), uptime:86400*14 },
+  { mac:"c0:ee:fb:10:01:08", hostname:"Philips-Hue-Bridge", ip:"192.168.10.18", is_wired:false, ap_mac:"aa:bb:cc:00:00:10", essid:"Demo-IoT", radio:"ng", signal:-72, oui:"Philips Lighting", tx_bytes:mb(2), rx_bytes:mb(1), tx_bytes_r:kb(10), rx_bytes_r:kb(5), uptime:86400*60 },
+  { mac:"c0:ee:fb:10:01:09", hostname:"Ring-Doorbell-Pro",  ip:"192.168.10.19", is_wired:false, ap_mac:"aa:bb:cc:00:00:10", essid:"Demo-IoT", radio:"ng", signal:-68, oui:"Ring LLC", tx_bytes:mb(800), rx_bytes:mb(120), tx_bytes_r:kb(1600), rx_bytes_r:kb(240), uptime:86400*45 },
+  { mac:"c0:ee:fb:10:01:10", hostname:"Nintendo-Switch",    ip:"192.168.10.20", is_wired:false, ap_mac:"aa:bb:cc:00:00:10", essid:"Demo-5G", radio:"na", signal:-71, oui:"Nintendo Co., Ltd.", tx_bytes:mb(620), rx_bytes:mb(5100), tx_bytes_r:kb(1200), rx_bytes_r:kb(9800), uptime:3600*4 },
+  { mac:"c0:ee:fb:10:01:11", hostname:"MacBook-Air",  ip:"192.168.10.21", is_wired:false, ap_mac:"aa:bb:cc:00:00:10", essid:"Demo-5G", radio:"na", signal:-54, oui:"Apple, Inc.", tx_bytes:mb(940), rx_bytes:mb(280), tx_bytes_r:kb(5800), rx_bytes_r:kb(1400), uptime:3600*6 },
+  { mac:"c0:ee:fb:10:01:12", hostname:"iPhone-Secondary",       ip:"192.168.10.22", is_wired:false, ap_mac:"aa:bb:cc:00:00:10", essid:"Demo-5G", radio:"na", signal:-60, oui:"Apple, Inc.", tx_bytes:mb(420), rx_bytes:mb(95), tx_bytes_r:kb(640), rx_bytes_r:kb(140), uptime:3600*9 },
+  { mac:"c0:ee:fb:10:01:13", hostname:"Dyson-Air-Purifier", ip:"192.168.10.23", is_wired:false, ap_mac:"aa:bb:cc:00:00:10", essid:"Demo-IoT", radio:"ng", signal:-74, oui:"Dyson Ltd", tx_bytes:mb(5), rx_bytes:mb(3), tx_bytes_r:kb(8), rx_bytes_r:kb(6), uptime:86400*20 },
+  { mac:"c0:ee:fb:10:01:14", hostname:"Chromecast-Ultra",   ip:"192.168.10.24", is_wired:false, ap_mac:"aa:bb:cc:00:00:10", essid:"Demo-5G", radio:"na", signal:-57, oui:"Google LLC", tx_bytes:mb(1200), rx_bytes:mb(14000), tx_bytes_r:kb(2400), rx_bytes_r:kb(28000), uptime:86400*5 },
+
+  // Upstairs AP (aa:bb:cc:00:00:11) – 8 wireless
+  { mac:"c0:ee:fb:10:02:01", hostname:"iMac-Office",        ip:"192.168.10.31", is_wired:false, ap_mac:"aa:bb:cc:00:00:11", essid:"Demo-5G", radio:"na", signal:-49, oui:"Apple, Inc.", tx_bytes:mb(3800), rx_bytes:mb(1100), tx_bytes_r:kb(18400), rx_bytes_r:kb(4200), uptime:86400*2+3600*11 },
+  { mac:"c0:ee:fb:10:02:02", hostname:"iPhone-Guest",       ip:"192.168.10.32", is_wired:false, ap_mac:"aa:bb:cc:00:00:11", essid:"Demo-Guest", radio:"na", signal:-67, oui:"Apple, Inc.", tx_bytes:mb(140), rx_bytes:mb(40), tx_bytes_r:kb(280), rx_bytes_r:kb(80), uptime:3600*1 },
+  { mac:"c0:ee:fb:10:02:03", hostname:"Echo-Dot-Bedroom",   ip:"192.168.10.33", is_wired:false, ap_mac:"aa:bb:cc:00:00:11", essid:"Demo-IoT", radio:"ng", signal:-70, oui:"Amazon Technologies", tx_bytes:mb(30), rx_bytes:mb(50), tx_bytes_r:kb(60), rx_bytes_r:kb(100), uptime:86400*90 },
+  { mac:"c0:ee:fb:10:02:04", hostname:"PS5",                ip:"192.168.10.34", is_wired:false, ap_mac:"aa:bb:cc:00:00:11", essid:"Demo-5G", radio:"na", signal:-52, oui:"Sony Interactive Entertainment", tx_bytes:mb(2400), rx_bytes:mb(18000), tx_bytes_r:kb(4800), rx_bytes_r:kb(36000), uptime:3600*3 },
+  { mac:"c0:ee:fb:10:02:05", hostname:"Samsung-Bedroom-TV", ip:"192.168.10.35", is_wired:false, ap_mac:"aa:bb:cc:00:00:11", essid:"Demo-5G", radio:"na", signal:-65, oui:"Samsung Electronics", tx_bytes:mb(1100), rx_bytes:mb(6200), tx_bytes_r:kb(2200), rx_bytes_r:kb(12400), uptime:86400*6 },
+  { mac:"c0:ee:fb:10:02:06", hostname:"Nest-Protect-Up",    ip:"192.168.10.36", is_wired:false, ap_mac:"aa:bb:cc:00:00:11", essid:"Demo-IoT", radio:"ng", signal:-78, oui:"Google LLC", tx_bytes:mb(1), rx_bytes:mb(1), tx_bytes_r:kb(2), rx_bytes_r:kb(2), uptime:86400*180 },
+  { mac:"c0:ee:fb:10:02:07", hostname:"iPad-mini",          ip:"192.168.10.37", is_wired:false, ap_mac:"aa:bb:cc:00:00:11", essid:"Demo-5G", radio:"na", signal:-56, oui:"Apple, Inc.", tx_bytes:mb(320), rx_bytes:mb(900), tx_bytes_r:kb(640), rx_bytes_r:kb(1800), uptime:3600*5 },
+  { mac:"c0:ee:fb:10:02:08", hostname:"Withings-Scale",     ip:"192.168.10.38", is_wired:false, ap_mac:"aa:bb:cc:00:00:11", essid:"Demo-IoT", radio:"ng", signal:-75, oui:"Withings", tx_bytes:mb(0.5), rx_bytes:mb(0.2), tx_bytes_r:kb(1), rx_bytes_r:kb(1), uptime:86400*120 },
+
+  // Garden AP (aa:bb:cc:00:00:12) – 4 wireless
+  { mac:"c0:ee:fb:10:03:01", hostname:"Eufy-Camera-Garden", ip:"192.168.10.41", is_wired:false, ap_mac:"aa:bb:cc:00:00:12", essid:"Demo-IoT", radio:"ng", signal:-62, oui:"Anker Innovations", tx_bytes:mb(1400), rx_bytes:mb(200), tx_bytes_r:kb(2800), rx_bytes_r:kb(400), uptime:86400*30 },
+  { mac:"c0:ee:fb:10:03:02", hostname:"iPad-Garden",        ip:"192.168.10.42", is_wired:false, ap_mac:"aa:bb:cc:00:00:12", essid:"Demo-5G", radio:"na", signal:-69, oui:"Apple, Inc.", tx_bytes:mb(210), rx_bytes:mb(620), tx_bytes_r:kb(420), rx_bytes_r:kb(1240), uptime:3600*2 },
+  { mac:"c0:ee:fb:10:03:03", hostname:"Tapo-Outdoor-Plug",  ip:"192.168.10.43", is_wired:false, ap_mac:"aa:bb:cc:00:00:12", essid:"Demo-IoT", radio:"ng", signal:-73, oui:"TP-LINK Technologies", tx_bytes:mb(3), rx_bytes:mb(2), tx_bytes_r:kb(6), rx_bytes_r:kb(4), uptime:86400*55 },
+  { mac:"c0:ee:fb:10:03:04", hostname:"iPhone-Guest-2",     ip:"192.168.10.44", is_wired:false, ap_mac:"aa:bb:cc:00:00:12", essid:"Demo-Guest", radio:"na", signal:-71, oui:"Samsung Electronics", tx_bytes:mb(60), rx_bytes:mb(20), tx_bytes_r:kb(120), rx_bytes_r:kb(40), uptime:1800 },
+
+  // Office AP (aa:bb:cc:00:00:13) – 9 wireless
+  { mac:"c0:ee:fb:10:04:01", hostname:"Mac-Studio",         ip:"192.168.10.51", is_wired:false, ap_mac:"aa:bb:cc:00:00:13", essid:"Demo-5G", radio:"na", signal:-45, oui:"Apple, Inc.", tx_bytes:mb(9200), rx_bytes:mb(2800), tx_bytes_r:kb(32000), rx_bytes_r:kb(8400), uptime:86400*5+3600*3 },
+  { mac:"c0:ee:fb:10:04:02", hostname:"iPhone-Work",        ip:"192.168.10.52", is_wired:false, ap_mac:"aa:bb:cc:00:00:13", essid:"Demo-5G", radio:"na", signal:-51, oui:"Apple, Inc.", tx_bytes:mb(480), rx_bytes:mb(130), tx_bytes_r:kb(960), rx_bytes_r:kb(260), uptime:3600*7 },
+  { mac:"c0:ee:fb:10:04:03", hostname:"iPad-Office",        ip:"192.168.10.53", is_wired:false, ap_mac:"aa:bb:cc:00:00:13", essid:"Demo-5G", radio:"na", signal:-53, oui:"Apple, Inc.", tx_bytes:mb(640), rx_bytes:mb(180), tx_bytes_r:kb(1280), rx_bytes_r:kb(360), uptime:3600*6 },
+  { mac:"c0:ee:fb:10:04:04", hostname:"MagicKeyboard",      ip:"192.168.10.54", is_wired:false, ap_mac:"aa:bb:cc:00:00:13", essid:"Demo-IoT", radio:"ng", signal:-56, oui:"Apple, Inc.", tx_bytes:mb(12), rx_bytes:mb(3), tx_bytes_r:kb(24), rx_bytes_r:kb(6), uptime:86400*2 },
+  { mac:"c0:ee:fb:10:04:05", hostname:"Eero-Beacon",        ip:"192.168.10.55", is_wired:false, ap_mac:"aa:bb:cc:00:00:13", essid:"Demo-IoT", radio:"ng", signal:-60, oui:"Amazon Technologies", tx_bytes:mb(20), rx_bytes:mb(30), tx_bytes_r:kb(40), rx_bytes_r:kb(60), uptime:86400*40 },
+  { mac:"c0:ee:fb:10:04:06", hostname:"Zoom-Meeting-Room",  ip:"192.168.10.56", is_wired:false, ap_mac:"aa:bb:cc:00:00:13", essid:"Demo-5G", radio:"na", signal:-48, oui:"Poly Inc", tx_bytes:mb(1800), rx_bytes:mb(1200), tx_bytes_r:kb(3600), rx_bytes_r:kb(2400), uptime:3600*4 },
+  { mac:"c0:ee:fb:10:04:07", hostname:"Prusa-MK4",          ip:"192.168.10.57", is_wired:false, ap_mac:"aa:bb:cc:00:00:13", essid:"Demo-IoT", radio:"ng", signal:-64, oui:"Prusa Research", tx_bytes:mb(8), rx_bytes:mb(5), tx_bytes_r:kb(16), rx_bytes_r:kb(10), uptime:86400*1 },
+  { mac:"c0:ee:fb:10:04:08", hostname:"Raspberry-Pi-5",     ip:"192.168.10.58", is_wired:false, ap_mac:"aa:bb:cc:00:00:13", essid:"Demo-IoT", radio:"ng", signal:-62, oui:"Raspberry Pi Foundation", tx_bytes:mb(340), rx_bytes:mb(820), tx_bytes_r:kb(680), rx_bytes_r:kb(1640), uptime:86400*14 },
+  { mac:"c0:ee:fb:10:04:09", hostname:"LIFX-Office",        ip:"192.168.10.59", is_wired:false, ap_mac:"aa:bb:cc:00:00:13", essid:"Demo-IoT", radio:"ng", signal:-70, oui:"LIFX Inc.", tx_bytes:mb(4), rx_bytes:mb(2), tx_bytes_r:kb(8), rx_bytes_r:kb(4), uptime:86400*25 },
+
+  // Main Switch (aa:bb:cc:00:00:02) – 6 wired
+  { mac:"c0:ee:fb:10:05:01", hostname:"Synology-NAS-DS923", ip:"192.168.10.61", is_wired:true, sw_mac:"aa:bb:cc:00:00:02", sw_port:3, oui:"Synology Inc.", tx_bytes:mb(48000), rx_bytes:mb(12000), tx_bytes_r:kb(96000), rx_bytes_r:kb(24000), uptime:86400*120 },
+  { mac:"c0:ee:fb:10:05:02", hostname:"Plex-Media-Server",  ip:"192.168.10.62", is_wired:true, sw_mac:"aa:bb:cc:00:00:02", sw_port:4, oui:"Intel Corporation", tx_bytes:mb(32000), rx_bytes:mb(8000), tx_bytes_r:kb(64000), rx_bytes_r:kb(16000), uptime:86400*60 },
+  { mac:"c0:ee:fb:10:05:03", hostname:"Desktop-PC-Gaming",  ip:"192.168.10.63", is_wired:true, sw_mac:"aa:bb:cc:00:00:02", sw_port:5, oui:"ASRock Inc.", tx_bytes:mb(4200), rx_bytes:mb(22000), tx_bytes_r:kb(8400), rx_bytes_r:kb(44000), uptime:3600*8 },
+  { mac:"c0:ee:fb:10:05:04", hostname:"HP-LaserJet-Pro",    ip:"192.168.10.64", is_wired:true, sw_mac:"aa:bb:cc:00:00:02", sw_port:6, oui:"HP Inc.", tx_bytes:mb(12), rx_bytes:mb(80), tx_bytes_r:kb(24), rx_bytes_r:kb(160), uptime:86400*30 },
+  { mac:"c0:ee:fb:10:05:05", hostname:"QNAP-Backup",        ip:"192.168.10.65", is_wired:true, sw_mac:"aa:bb:cc:00:00:02", sw_port:7, oui:"QNAP Systems", tx_bytes:mb(16000), rx_bytes:mb(4000), tx_bytes_r:kb(32000), rx_bytes_r:kb(8000), uptime:86400*200 },
+  { mac:"c0:ee:fb:10:05:06", hostname:"Pi-hole",             ip:"192.168.10.66", is_wired:true, sw_mac:"aa:bb:cc:00:00:02", sw_port:8, oui:"Raspberry Pi Foundation", tx_bytes:mb(620), rx_bytes:mb(1800), tx_bytes_r:kb(1240), rx_bytes_r:kb(3600), uptime:86400*45 },
+
+  // Attic Switch (aa:bb:cc:00:00:03) – 3 wired
+  { mac:"c0:ee:fb:10:06:01", hostname:"Home-Assistant-Pi",  ip:"192.168.10.71", is_wired:true, sw_mac:"aa:bb:cc:00:00:03", sw_port:2, oui:"Raspberry Pi Foundation", tx_bytes:mb(920), rx_bytes:mb(460), tx_bytes_r:kb(1840), rx_bytes_r:kb(920), uptime:86400*90 },
+  { mac:"c0:ee:fb:10:06:02", hostname:"Zigbee-Coordinator", ip:"192.168.10.72", is_wired:true, sw_mac:"aa:bb:cc:00:00:03", sw_port:3, oui:"Texas Instruments", tx_bytes:mb(40), rx_bytes:mb(60), tx_bytes_r:kb(80), rx_bytes_r:kb(120), uptime:86400*60 },
+  { mac:"c0:ee:fb:10:06:03", hostname:"CCTV-DVR",           ip:"192.168.10.73", is_wired:true, sw_mac:"aa:bb:cc:00:00:03", sw_port:4, oui:"Dahua Technology", tx_bytes:mb(6200), rx_bytes:mb(800), tx_bytes_r:kb(12400), rx_bytes_r:kb(1600), uptime:86400*180 },
+];
+
+// ---- build the DEMO_DATA function ----
+window.DEMO_DATA = function() {
+  // Time-based phase for smooth traffic variation (no harsh random jumps)
+  const t = Date.now() / 8000;
+
+  function wave(base, phase, amp) {
+    return Math.max(0, base * (1 + amp * Math.sin(t + phase)));
+  }
+
+  // Device nodes
+  const nodes = [
+    {
+      id: "aa:bb:cc:00:00:01",
+      mac: "aa:bb:cc:00:00:01",
+      name: "Home Hub",
+      model: "UDMSE",
+      model_name: "Dream Machine SE",
+      type: "gateway",
+      ip: "192.168.1.1",
+      version: "4.0.21",
+      state: 1,
+      uptime: 86400 * 18 + 3600 * 7,
+      num_sta: 44,
+      user_num_sta: 44,
+      guest_num_sta: 2,
+      tx_bytes_r: wave(mb(12.4), 0, 0.3),
+      rx_bytes_r: wave(mb(58.2), 1, 0.25),
+      tx_bytes: mb(842000),
+      rx_bytes: mb(3940000),
+      cpu: Math.round(wave(18, 0.5, 0.4)),
+      mem: Math.round(wave(52, 1.5, 0.1)),
+      satisfaction: 98,
+      uplink_mac: null,
+      radios: [],
+      port_count: 0,
+      active_ports: 0,
+    },
+    {
+      id: "aa:bb:cc:00:00:02",
+      mac: "aa:bb:cc:00:00:02",
+      name: "Switch-Core",
+      model: "USW-48-POE",
+      model_name: "Switch 48 POE",
+      type: "switch",
+      ip: "192.168.1.2",
+      version: "6.6.62",
+      state: 1,
+      uptime: 86400 * 18 + 3600 * 7,
+      num_sta: 33,
+      user_num_sta: 33,
+      guest_num_sta: 0,
+      tx_bytes_r: wave(mb(8.8), 0.3, 0.25),
+      rx_bytes_r: wave(mb(42.1), 1.2, 0.2),
+      tx_bytes: mb(610000),
+      rx_bytes: mb(2870000),
+      cpu: Math.round(wave(8, 0.8, 0.3)),
+      mem: Math.round(wave(34, 2.0, 0.1)),
+      satisfaction: 99,
+      uplink_mac: "aa:bb:cc:00:00:01",
+      radios: [],
+      port_count: 48,
+      active_ports: 22,
+    },
+    {
+      id: "aa:bb:cc:00:00:03",
+      mac: "aa:bb:cc:00:00:03",
+      name: "Switch-Attic",
+      model: "USW-FLEX-MINI",
+      model_name: "Flex Mini",
+      type: "switch",
+      ip: "192.168.1.3",
+      version: "6.6.62",
+      state: 1,
+      uptime: 86400 * 14 + 3600 * 2,
+      num_sta: 16,
+      user_num_sta: 16,
+      guest_num_sta: 0,
+      tx_bytes_r: wave(mb(3.6), 0.7, 0.3),
+      rx_bytes_r: wave(mb(14.8), 1.9, 0.2),
+      tx_bytes: mb(228000),
+      rx_bytes: mb(980000),
+      cpu: Math.round(wave(5, 1.1, 0.4)),
+      mem: Math.round(wave(28, 2.5, 0.1)),
+      satisfaction: 99,
+      uplink_mac: "aa:bb:cc:00:00:01",
+      radios: [],
+      port_count: 5,
+      active_ports: 4,
+    },
+    {
+      id: "aa:bb:cc:00:00:10",
+      mac: "aa:bb:cc:00:00:10",
+      name: "AP-Living-Room",
+      model: "U6PRO",
+      model_name: "AP U6 Pro",
+      type: "ap",
+      ip: "192.168.1.10",
+      version: "7.0.66",
+      state: 1,
+      uptime: 86400 * 18 + 3600 * 7,
+      num_sta: 14,
+      user_num_sta: 14,
+      guest_num_sta: 1,
+      tx_bytes_r: wave(mb(4.2), 0.2, 0.3),
+      rx_bytes_r: wave(mb(18.6), 1.1, 0.25),
+      tx_bytes: mb(294000),
+      rx_bytes: mb(1302000),
+      cpu: Math.round(wave(22, 0.4, 0.3)),
+      mem: Math.round(wave(41, 1.6, 0.1)),
+      satisfaction: 96,
+      uplink_mac: "aa:bb:cc:00:00:02",
+      radios: [
+        { radio:"ng", channel:6,  tx_power:20, num_sta:4,  tx_bytes_r:wave(kb(420),  0.3, 0.4), rx_bytes_r:wave(kb(1860), 1.2, 0.3) },
+        { radio:"na", channel:149, tx_power:23, num_sta:10, tx_bytes_r:wave(kb(3780), 0.5, 0.3), rx_bytes_r:wave(kb(16740),1.4, 0.25)},
+      ],
+      port_count: 0,
+      active_ports: 0,
+    },
+    {
+      id: "aa:bb:cc:00:00:11",
+      mac: "aa:bb:cc:00:00:11",
+      name: "AP-Upstairs",
+      model: "U6PRO",
+      model_name: "AP U6 Pro",
+      type: "ap",
+      ip: "192.168.1.11",
+      version: "7.0.66",
+      state: 1,
+      uptime: 86400 * 18 + 3600 * 7,
+      num_sta: 8,
+      user_num_sta: 8,
+      guest_num_sta: 1,
+      tx_bytes_r: wave(mb(2.1), 0.9, 0.3),
+      rx_bytes_r: wave(mb(8.4), 2.1, 0.25),
+      tx_bytes: mb(147000),
+      rx_bytes: mb(588000),
+      cpu: Math.round(wave(18, 0.7, 0.3)),
+      mem: Math.round(wave(38, 1.9, 0.1)),
+      satisfaction: 97,
+      uplink_mac: "aa:bb:cc:00:00:02",
+      radios: [
+        { radio:"ng", channel:11,  tx_power:20, num_sta:2, tx_bytes_r:wave(kb(210),  0.9, 0.4), rx_bytes_r:wave(kb(840),  2.0, 0.3) },
+        { radio:"na", channel:36,  tx_power:23, num_sta:6, tx_bytes_r:wave(kb(1890), 1.0, 0.3), rx_bytes_r:wave(kb(7560), 2.2, 0.25)},
+      ],
+      port_count: 0,
+      active_ports: 0,
+    },
+    {
+      id: "aa:bb:cc:00:00:12",
+      mac: "aa:bb:cc:00:00:12",
+      name: "AP-Garden",
+      model: "U6LITE",
+      model_name: "AP U6 Lite",
+      type: "ap",
+      ip: "192.168.1.12",
+      version: "7.0.66",
+      state: 1,
+      uptime: 86400 * 14 + 3600 * 2,
+      num_sta: 4,
+      user_num_sta: 4,
+      guest_num_sta: 1,
+      tx_bytes_r: wave(mb(0.8), 1.4, 0.4),
+      rx_bytes_r: wave(mb(3.2), 2.6, 0.3),
+      tx_bytes: mb(56000),
+      rx_bytes: mb(224000),
+      cpu: Math.round(wave(12, 1.3, 0.4)),
+      mem: Math.round(wave(30, 2.3, 0.1)),
+      satisfaction: 92,
+      uplink_mac: "aa:bb:cc:00:00:03",
+      radios: [
+        { radio:"ng", channel:1,   tx_power:18, num_sta:1, tx_bytes_r:wave(kb(80),  1.4, 0.5), rx_bytes_r:wave(kb(320), 2.5, 0.35) },
+        { radio:"na", channel:100, tx_power:20, num_sta:3, tx_bytes_r:wave(kb(720), 1.5, 0.4), rx_bytes_r:wave(kb(2880),2.7, 0.3)  },
+      ],
+      port_count: 0,
+      active_ports: 0,
+    },
+    {
+      id: "aa:bb:cc:00:00:13",
+      mac: "aa:bb:cc:00:00:13",
+      name: "AP-Office",
+      model: "U6IW",
+      model_name: "AP U6 In-Wall",
+      type: "ap",
+      ip: "192.168.1.13",
+      version: "7.0.66",
+      state: 1,
+      uptime: 86400 * 14 + 3600 * 2,
+      num_sta: 9,
+      user_num_sta: 9,
+      guest_num_sta: 0,
+      tx_bytes_r: wave(mb(5.6), 1.8, 0.3),
+      rx_bytes_r: wave(mb(14.2), 3.0, 0.25),
+      tx_bytes: mb(392000),
+      rx_bytes: mb(994000),
+      cpu: Math.round(wave(28, 1.7, 0.3)),
+      mem: Math.round(wave(44, 2.7, 0.1)),
+      satisfaction: 98,
+      uplink_mac: "aa:bb:cc:00:00:03",
+      radios: [
+        { radio:"ng", channel:6,  tx_power:17, num_sta:3, tx_bytes_r:wave(kb(560),  1.8, 0.4), rx_bytes_r:wave(kb(1420), 2.9, 0.3)  },
+        { radio:"na", channel:48, tx_power:20, num_sta:6, tx_bytes_r:wave(kb(5040), 1.9, 0.3), rx_bytes_r:wave(kb(12780),3.1, 0.25) },
+      ],
+      port_count: 0,
+      active_ports: 0,
+    },
+  ];
+
+  // Device-to-device links
+  const links = [
+    {
+      id: "aa:bb:cc:00:00:01__aa:bb:cc:00:00:02",
+      source: "aa:bb:cc:00:00:01",
+      target: "aa:bb:cc:00:00:02",
+      link_type: "uplink",
+      tx_bytes_r: wave(mb(8.8),  0.3, 0.25),
+      rx_bytes_r: wave(mb(42.1), 1.2, 0.2),
+    },
+    {
+      id: "aa:bb:cc:00:00:01__aa:bb:cc:00:00:03",
+      source: "aa:bb:cc:00:00:01",
+      target: "aa:bb:cc:00:00:03",
+      link_type: "uplink",
+      tx_bytes_r: wave(mb(3.6),  0.7, 0.3),
+      rx_bytes_r: wave(mb(14.8), 1.9, 0.2),
+    },
+    {
+      id: "aa:bb:cc:00:00:02__aa:bb:cc:00:00:10",
+      source: "aa:bb:cc:00:00:02",
+      target: "aa:bb:cc:00:00:10",
+      link_type: "uplink",
+      tx_bytes_r: wave(mb(4.2),  0.2, 0.3),
+      rx_bytes_r: wave(mb(18.6), 1.1, 0.25),
+    },
+    {
+      id: "aa:bb:cc:00:00:02__aa:bb:cc:00:00:11",
+      source: "aa:bb:cc:00:00:02",
+      target: "aa:bb:cc:00:00:11",
+      link_type: "uplink",
+      tx_bytes_r: wave(mb(2.1), 0.9, 0.3),
+      rx_bytes_r: wave(mb(8.4), 2.1, 0.25),
+    },
+    {
+      id: "aa:bb:cc:00:00:03__aa:bb:cc:00:00:12",
+      source: "aa:bb:cc:00:00:03",
+      target: "aa:bb:cc:00:00:12",
+      link_type: "uplink",
+      tx_bytes_r: wave(mb(0.8), 1.4, 0.4),
+      rx_bytes_r: wave(mb(3.2), 2.6, 0.3),
+    },
+    {
+      id: "aa:bb:cc:00:00:03__aa:bb:cc:00:00:13",
+      source: "aa:bb:cc:00:00:03",
+      target: "aa:bb:cc:00:00:13",
+      link_type: "uplink",
+      tx_bytes_r: wave(mb(5.6),  1.8, 0.3),
+      rx_bytes_r: wave(mb(14.2), 3.0, 0.25),
+    },
+  ];
+
+  // Vary individual client traffic rates
+  const clients = RAW_CLIENTS.map((c, i) => ({
+    ...c,
+    tx_bytes_r: wave(c.tx_bytes_r, i * 0.31, 0.4),
+    rx_bytes_r: wave(c.rx_bytes_r, i * 0.37, 0.35),
+  }));
+
+  const stats = {
+    num_devices: 7,
+    num_clients: 44,
+    num_groups: 6,
+    wan_ip: "203.0.113.42",
+    wan_tx_bytes_r: wave(mb(12.4), 0, 0.3),
+    wan_rx_bytes_r: wave(mb(58.2), 1, 0.25),
+    last_updated: Math.floor(Date.now() / 1000),
+  };
+
+  return { nodes, links, clients, stats };
+};
+</script>
+<script src="app.js"></script>
+</body>
+</html>
