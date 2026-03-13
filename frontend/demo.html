@@ -453,6 +453,38 @@ window.DEMO_DATA = function() {
     rx_bytes_r: wave(c.rx_bytes_r, i * 0.37, 0.35),
   }));
 
+  // Build client group nodes (one per AP + wired groups per switch)
+  // These mirror what topology.py produces on the real backend
+  const groups = [
+    { parentMac:"aa:bb:cc:00:00:10", name:"14 clients", num_sta:14, wired:0,  wireless:14, txBase:mb(4.2),  rxBase:mb(18.6), phase:0.2  },
+    { parentMac:"aa:bb:cc:00:00:11", name:"8 clients",  num_sta:8,  wired:0,  wireless:8,  txBase:mb(2.1),  rxBase:mb(8.4),  phase:0.9  },
+    { parentMac:"aa:bb:cc:00:00:12", name:"4 clients",  num_sta:4,  wired:0,  wireless:4,  txBase:mb(0.8),  rxBase:mb(3.2),  phase:1.4  },
+    { parentMac:"aa:bb:cc:00:00:13", name:"9 clients",  num_sta:9,  wired:0,  wireless:9,  txBase:mb(5.6),  rxBase:mb(14.2), phase:1.8  },
+    { parentMac:"aa:bb:cc:00:00:02", name:"6 clients",  num_sta:6,  wired:6,  wireless:0,  txBase:mb(8.8),  rxBase:mb(18.0), phase:0.3  },
+    { parentMac:"aa:bb:cc:00:00:03", name:"3 clients",  num_sta:3,  wired:3,  wireless:0,  txBase:mb(1.4),  rxBase:mb(2.6),  phase:0.7  },
+  ];
+
+  groups.forEach(g => {
+    const gid = `group_${g.parentMac}`;
+    const tx = wave(g.txBase, g.phase, 0.3);
+    const rx = wave(g.rxBase, g.phase + 1, 0.25);
+    const groupClients = clients.filter(c => (c.ap_mac || c.sw_mac) === g.parentMac);
+    nodes.push({
+      id: gid, type: "client_group",
+      parent_mac: g.parentMac,
+      name: g.name, num_sta: g.num_sta,
+      wired_count: g.wired, wireless_count: g.wireless,
+      tx_bytes_r: tx, rx_bytes_r: rx,
+      clients: groupClients,
+    });
+    links.push({
+      id: `${g.parentMac}__${gid}`,
+      source: g.parentMac, target: gid,
+      link_type: "client_group",
+      tx_bytes_r: tx, rx_bytes_r: rx,
+    });
+  });
+
   const stats = {
     num_devices: 7,
     num_clients: 44,
