@@ -300,11 +300,19 @@ function setupSimulation(nodes, links, W, H) {
     .force("y", d3.forceY(d => LEVEL_Y[d.type] ?? 0).strength(0.65))
     .force("x", d3.forceX(0).strength(0.04))
     .force("collide", d3.forceCollide()
-      .radius(d => (NODE_RADII[d.type] ?? 12) + 14)
-      .strength(0.85)
+      .radius(d => {
+        // Extra radius to prevent label text from overlapping between nodes
+        if (d.type === "gateway")        return 75;
+        if (d.type === "switch")         return 62;
+        if (d.type === "ap")             return 58;
+        if (d.type === "client_group")   return 44;
+        return 22;
+      })
+      .strength(0.92)
     )
-    .alphaDecay(0.025)
-    .velocityDecay(0.35);
+    .alphaDecay(0.045)   // settles in ~2 s instead of ~4 s
+    .alphaMin(0.001)
+    .velocityDecay(0.45);
 
   return simulation;
 }
@@ -403,8 +411,8 @@ function renderLabels(nodes) {
     .attr("class", "label-g")
     .style("pointer-events", "none");
 
-  enter.append("text").attr("class", "node-label");
-  enter.append("text").attr("class", "node-sublabel");
+  enter.append("text").attr("class", "node-label").attr("y", 0);
+  enter.append("text").attr("class", "node-sublabel").attr("y", 14);
 
   const merged = sel.merge(enter);
 
@@ -898,6 +906,8 @@ document.getElementById("panel-close").addEventListener("click", () => {
 // ----------------------------------------------------------------
 // Full redraw with current topology
 // ----------------------------------------------------------------
+let _lastNodeSignature = null;
+
 function redraw() {
   if (!topology) return;
   const el = document.getElementById("diagram");
@@ -905,17 +915,47 @@ function redraw() {
 
   const { nodes, links } = buildGraph(topology);
 
-  // Carry over positions from existing simulation nodes
+  // Topology signature: sorted node IDs — changes when nodes are added/removed
+  const sig = nodes.map(n => n.id).sort().join("|");
+  const topologyChanged = sig !== _lastNodeSignature;
+  _lastNodeSignature = sig;
+
+  if (simulation && !topologyChanged) {
+    // ---- Incremental update: patch traffic rates without restarting ----
+    const simNodeMap = Object.fromEntries(simulation.nodes().map(n => [n.id, n]));
+    nodes.forEach(n => {
+      const sn = simNodeMap[n.id];
+      if (!sn) return;
+      sn.tx_bytes_r = n.tx_bytes_r;
+      sn.rx_bytes_r = n.rx_bytes_r;
+      sn.num_sta    = n.num_sta;
+      sn.cpu        = n.cpu;
+      sn.mem        = n.mem;
+      sn.state      = n.state;
+      if (n.clients) sn.clients = n.clients;
+    });
+    simulation.force("link").links().forEach(l => {
+      const nl = links.find(x => x.id === l.id);
+      if (nl) { l.tx_bytes_r = nl.tx_bytes_r; l.rx_bytes_r = nl.rx_bytes_r; }
+    });
+    const sNodes = simulation.nodes();
+    const sLinks = simulation.force("link").links();
+    renderLinks(sLinks);
+    renderNodes(sNodes);
+    // No need to re-render labels or restart particles
+    return;
+  }
+
+  // ---- Full restart: topology structure changed ----
   const posMap = {};
   if (simulation) {
     simulation.nodes().forEach(n => { posMap[n.id] = { x: n.x, y: n.y }; });
   }
   nodes.forEach(n => {
-    if (posMap[n.id]) { n.x = posMap[n.id].x; n.y = posMap[n.id].y; }
+    if (posMap[n.id]) { n.x = posMap[n.id].x; n.y = posMap[n.id].y; n.vx = 0; n.vy = 0; }
   });
 
-  setupSimulation(nodes, links, W, H)
-    .on("tick", onTick);
+  setupSimulation(nodes, links, W, H).on("tick", onTick);
 
   renderLinks(links);
   renderNodes(nodes);
