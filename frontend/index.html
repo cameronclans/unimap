@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>UniMap — Network Topology</title>
+  <link rel="stylesheet" href="style.css" />
+  <!-- D3.js v7 -->
+  <script src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js"></script>
+</head>
+<body>
+
+<!-- Loading overlay -->
+<div id="loading">
+  <div class="spinner"></div>
+  <p id="loading-msg">Connecting to UniFi controller…</p>
+</div>
+
+<!-- Error banner -->
+<div id="error-banner"></div>
+
+<!-- Header -->
+<header id="header">
+  <div class="logo">
+    <svg viewBox="0 0 24 24" fill="none" stroke="#63b3ed" stroke-width="2" stroke-linecap="round">
+      <circle cx="12" cy="12" r="3"/>
+      <circle cx="4"  cy="6"  r="2"/>
+      <circle cx="20" cy="6"  r="2"/>
+      <circle cx="4"  cy="18" r="2"/>
+      <circle cx="20" cy="18" r="2"/>
+      <line x1="6"  y1="7"  x2="10" y2="11"/>
+      <line x1="14" y1="11" x2="18" y2="7"/>
+      <line x1="6"  y1="17" x2="10" y2="13"/>
+      <line x1="14" y1="13" x2="18" y2="17"/>
+    </svg>
+    <h1>UniMap</h1>
+  </div>
+
+  <div class="stat-pill">
+    <div id="status-dot"></div>
+    <span id="status-text">Connecting…</span>
+  </div>
+
+  <div class="stat-pill">
+    <span>Devices</span>
+    <span class="val" id="hdr-devices">—</span>
+  </div>
+  <div class="stat-pill">
+    <span>Clients</span>
+    <span class="val" id="hdr-clients">—</span>
+  </div>
+  <div class="stat-pill" id="hdr-wan-pill" style="display:none">
+    <span>WAN ↑</span>
+    <span class="val" id="hdr-wan-tx">—</span>
+    <span style="color:var(--text-muted)">↓</span>
+    <span class="val" id="hdr-wan-rx">—</span>
+  </div>
+
+  <div class="spacer"></div>
+
+  <span style="font-size:11px;color:var(--text-muted)" id="last-updated"></span>
+
+  <button class="icon-btn" id="refresh-btn" title="Refresh now">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none"
+         stroke="currentColor" stroke-width="2" stroke-linecap="round">
+      <polyline points="23 4 23 10 17 10"/>
+      <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
+    </svg>
+  </button>
+</header>
+
+<!-- Network diagram SVG container -->
+<div id="diagram"></div>
+
+<!-- Tooltip -->
+<div id="tooltip"></div>
+
+<!-- Detail panel (slides in from right) -->
+<div id="detail-panel">
+  <div class="panel-header">
+    <div class="panel-type-dot" id="panel-type-dot"></div>
+    <div class="panel-name" id="panel-name">—</div>
+    <button class="panel-close" id="panel-close">✕</button>
+  </div>
+  <div id="panel-body"></div>
+</div>
+
+<!-- Zoom controls -->
+<div id="zoom-controls">
+  <button id="zoom-in"  title="Zoom in">+</button>
+  <button id="zoom-fit" title="Fit to screen" style="font-size:13px">⊡</button>
+  <button id="zoom-out" title="Zoom out">−</button>
+</div>
+
+<!-- Legend -->
+<div id="legend">
+  <div class="legend-row"><div class="legend-dot" style="background:var(--c-gateway)"></div>Gateway / Router</div>
+  <div class="legend-row"><div class="legend-dot" style="background:var(--c-switch)"></div>Switch</div>
+  <div class="legend-row"><div class="legend-dot" style="background:var(--c-ap)"></div>Access Point</div>
+  <div class="legend-row"><div class="legend-dot" style="background:var(--c-client)"></div>Wireless Clients</div>
+  <div class="legend-row"><div class="legend-dot" style="background:var(--c-wired)"></div>Wired Clients</div>
+  <div class="legend-row" style="color:var(--text-muted);font-size:10px;margin-top:3px">
+    Click a node to see details
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>
